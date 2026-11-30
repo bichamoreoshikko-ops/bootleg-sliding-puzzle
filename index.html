@@ -1,0 +1,1000 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ずらしブロック</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&display=swap">
+<style>
+  /* Layout: one centered column — title, score pill, 7×8 board sized to the screen, footer with ranking button. Single committed look (tile workshop). */
+  :root {
+    color-scheme: light;
+    --ground: #dfe8e6;
+    --ink: #1d3a3f;
+    --ink-soft: #5b7579;
+    --board: #1d3a3f;
+    --board-edge: #142b2f;
+    --cell: #26494f;
+    --c1: #ef6f5e;  /* coral */
+    --c2: #f3b53f;  /* saffron */
+    --c3: #5cc08a;  /* leaf */
+    --c4: #4aa8e0;  /* sky */
+    --c5: #9b7be3;  /* lilac */
+    --c6: #e9709f;  /* rose */
+    --pill: #e98a52;
+    --shade: rgba(0, 0, 0, .22);
+    --shine: rgba(255, 255, 255, .35);
+    --veil: rgba(29, 58, 63, .84);
+    --paper: #f7faf9;
+    --row-hi: #fff1d6;
+    --font: "M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", "Yu Gothic", system-ui, sans-serif;
+  }
+  html, body { height: 100%; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--ink);
+    font-family: var(--font);
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 12px;
+    box-sizing: border-box;
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .wrap {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    --bw: min(100%, 440px, calc((100svh - 230px) * 7 / 8));
+  }
+  h1 { margin: 0; font-size: 1.3rem; font-weight: 800; letter-spacing: .04em; }
+  h1 span { color: var(--c1); }
+
+  .score {
+    min-width: min(60%, 260px);
+    padding: 4px 26px;
+    border-radius: 999px;
+    background: var(--pill);
+    color: var(--paper);
+    font-size: 1.9rem;
+    font-weight: 800;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    box-sizing: border-box;
+    box-shadow: inset 0 -4px 0 var(--shade);
+    line-height: 1.25;
+  }
+
+  .board {
+    position: relative;
+    width: var(--bw);
+    aspect-ratio: 7 / 8;
+    max-width: 100%;
+    background: var(--board);
+    border-radius: 14px;
+    padding: 6px;
+    box-sizing: border-box;
+    touch-action: none;
+    box-shadow: 0 10px 0 -2px var(--board-edge), 0 18px 30px rgba(29, 58, 63, .25);
+  }
+  .field { position: relative; width: 100%; height: 100%; overflow: hidden; }
+  .cells {
+    position: absolute; inset: 0;
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    grid-template-rows: repeat(8, 1fr);
+  }
+  .cells i { margin: 3px; border-radius: 7px; background: var(--cell); }
+
+  .block {
+    position: absolute;
+    height: 12.5%;
+    box-sizing: border-box;
+    padding: 2px;
+    cursor: grab;
+    transition: left .16s ease-out, bottom .2s ease-in, transform .14s ease-out;
+    touch-action: none;
+  }
+  .block > b {
+    display: block; width: 100%; height: 100%;
+    border-radius: 9px;
+    background: var(--col);
+    box-shadow: inset 0 -5px 0 var(--shade), inset 0 3px 0 var(--shine);
+  }
+  .block.dragging { transition: none; cursor: grabbing; z-index: 2; }
+  .block.dragging > b { filter: brightness(1.08); }
+  .block.clearing > b { animation: pop .26s ease-in forwards; }
+  @keyframes pop {
+    0% { filter: brightness(1); transform: scale(1); }
+    40% { filter: brightness(1.8); transform: scale(1.04, 1.15); }
+    100% { filter: brightness(2); transform: scale(.2, 0); opacity: 0; }
+  }
+  .c1 { --col: var(--c1); } .c2 { --col: var(--c2); } .c3 { --col: var(--c3); }
+  .c4 { --col: var(--c4); } .c5 { --col: var(--c5); } .c6 { --col: var(--c6); }
+
+  .gain {
+    position: absolute;
+    left: 50%;
+    transform: translate(-50%, 50%);
+    z-index: 3;
+    pointer-events: none;
+    white-space: nowrap;
+    color: var(--paper);
+    font-weight: 800;
+    font-size: 1.15rem;
+    text-shadow: 0 2px 0 var(--board-edge), 0 0 8px var(--board-edge);
+    animation: rise .9s ease-out forwards;
+  }
+  .gain small { font-size: .8rem; color: var(--c2); margin-left: 4px; }
+  @keyframes rise {
+    0% { opacity: 0; transform: translate(-50%, 70%) scale(.8); }
+    20% { opacity: 1; transform: translate(-50%, 40%) scale(1.05); }
+    100% { opacity: 0; transform: translate(-50%, -60%) scale(1); }
+  }
+
+  .allclear {
+    position: absolute; inset: 0;
+    display: grid; place-items: center;
+    z-index: 5;
+    pointer-events: none;
+  }
+  .ac-text { text-align: center; animation: ac-in 1.4s ease-out forwards; }
+  .ac-title {
+    font-size: 2.6rem; font-weight: 800; letter-spacing: .06em;
+    color: var(--c2);
+    text-shadow: 0 4px 0 var(--board-edge), 0 0 18px var(--c2);
+  }
+  .ac-pts {
+    font-size: 1.6rem; font-weight: 800;
+    color: var(--paper);
+    font-variant-numeric: tabular-nums;
+    text-shadow: 0 3px 0 var(--board-edge);
+  }
+  @keyframes ac-in {
+    0% { opacity: 0; transform: scale(.3) rotate(-8deg); }
+    22% { opacity: 1; transform: scale(1.18) rotate(2deg); }
+    36% { transform: scale(1) rotate(0deg); }
+    80% { opacity: 1; transform: scale(1); }
+    100% { opacity: 0; transform: scale(1.05) translateY(-24px); }
+  }
+  .board.flash { animation: flash .9s ease-out; }
+  @keyframes flash {
+    0% { box-shadow: 0 10px 0 -2px var(--board-edge), 0 0 0 0 var(--c2); }
+    30% { box-shadow: 0 10px 0 -2px var(--board-edge), 0 0 0 10px var(--c2); }
+    100% { box-shadow: 0 10px 0 -2px var(--board-edge), 0 0 0 26px transparent; }
+  }
+  .score.bump { animation: bump .6s ease-out; }
+  @keyframes bump {
+    0% { transform: scale(1); }
+    30% { transform: scale(1.14); background: var(--c2); }
+    100% { transform: scale(1); }
+  }
+
+  .shards { position: absolute; inset: 0; pointer-events: none; z-index: 4; }
+  .shard { position: absolute; will-change: transform, opacity; }
+  .board.quake { animation: quake .32s ease-out; }
+  @keyframes quake {
+    0%, 100% { transform: translate(0, 0); }
+    20% { transform: translate(-6px, 2px); }
+    40% { transform: translate(5px, -3px); }
+    60% { transform: translate(-4px, 1px); }
+    80% { transform: translate(2px, -1px); }
+  }
+  .block.cracked > b { filter: brightness(1.35) saturate(.8); }
+
+  .over {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+    background: var(--veil);
+    border-radius: 14px;
+    color: var(--paper);
+    z-index: 5;
+  }
+  .over p { margin: 0; font-size: 1.4rem; font-weight: 800; }
+  .over .final { font-size: 1rem; font-weight: 500; }
+  .over .final strong { font-size: 1.6rem; font-weight: 800; font-variant-numeric: tabular-nums; margin-left: 6px; }
+  .over .actions { display: flex; gap: 10px; margin-top: 6px; }
+
+  .btn {
+    font: inherit; font-weight: 800; font-size: 1rem;
+    padding: 10px 24px;
+    border: 0; border-radius: 999px;
+    background: var(--c2); color: var(--ink);
+    box-shadow: inset 0 -4px 0 var(--shade);
+    cursor: pointer;
+  }
+  .btn.ghost { background: var(--paper); }
+  .btn:focus-visible, .rank-btn:focus-visible { outline: 3px solid var(--c4); outline-offset: 3px; }
+
+  .foot {
+    width: var(--bw);
+    max-width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 8px;
+  }
+  .hint { margin: 0; font-size: .8rem; color: var(--ink-soft); min-width: 0; }
+  .rank-btn {
+    flex: none;
+    width: 54px; height: 54px;
+    border-radius: 50%;
+    border: 3px solid var(--paper);
+    background: var(--c4);
+    color: var(--paper);
+    display: grid; place-items: center;
+    cursor: pointer;
+    box-shadow: inset 0 -4px 0 var(--shade), 0 4px 10px rgba(29, 58, 63, .2);
+  }
+  .rank-btn svg { width: 28px; height: 28px; }
+
+  .modal {
+    position: fixed; inset: 0;
+    z-index: 20;
+    background: rgba(20, 43, 47, .55);
+    display: grid; place-items: center;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+  .sheet {
+    width: min(100%, 380px);
+    max-height: 80svh;
+    display: flex; flex-direction: column;
+    background: var(--paper);
+    border-radius: 18px;
+    padding: 18px;
+    box-sizing: border-box;
+    gap: 12px;
+    box-shadow: 0 20px 40px rgba(20, 43, 47, .35);
+  }
+  .sheet h2 { margin: 0; font-size: 1.2rem; font-weight: 800; text-align: center; }
+  .sheet ol { list-style: none; margin: 0; padding: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+  .sheet li {
+    display: grid;
+    grid-template-columns: 2.2em 1fr auto;
+    align-items: baseline;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    font-variant-numeric: tabular-nums;
+  }
+  .sheet li.latest { background: var(--row-hi); }
+  .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 999px; background: var(--ground); }
+  .tabs button {
+    font: inherit; font-weight: 800; font-size: .95rem;
+    padding: 7px 0; border: 0; border-radius: 999px;
+    background: transparent; color: var(--ink-soft); cursor: pointer;
+  }
+  .tabs button[aria-selected="true"] { background: var(--paper); color: var(--ink); box-shadow: 0 1px 3px rgba(29, 58, 63, .2); }
+  .tabs button:focus-visible, .nick input:focus-visible { outline: 3px solid var(--c4); outline-offset: 2px; }
+  .nick { display: flex; align-items: center; gap: 8px; }
+  .nick label { font-size: .85rem; font-weight: 800; flex: none; }
+  .nick input {
+    flex: 1; min-width: 0;
+    font: inherit; font-size: 1rem;
+    padding: 7px 12px;
+    border: 2px solid var(--ground); border-radius: 10px;
+    background: var(--paper); color: var(--ink);
+  }
+  .btn.small { padding: 7px 14px; font-size: .85rem; flex: none; }
+  .btn:disabled { opacity: .6; cursor: default; }
+  .sheet .who { display: flex; flex-direction: column; min-width: 0; }
+  .sheet .nm { font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sheet .nm em { font-style: normal; font-size: .7rem; margin-left: 6px; padding: 1px 6px; border-radius: 999px; background: var(--c4); color: var(--paper); vertical-align: 2px; }
+  .sheet .who .when { text-align: left; }
+  .sheet .rk { font-weight: 800; color: var(--ink-soft); }
+  .sheet li:nth-child(1) .rk { color: var(--c2); }
+  .sheet .pts { font-weight: 800; font-size: 1.15rem; text-align: right; }
+  .sheet .when { font-size: .75rem; color: var(--ink-soft); text-align: right; }
+  .sheet .empty, .sheet .note { margin: 0; text-align: center; color: var(--ink-soft); font-size: .85rem; }
+  .sheet .btn { align-self: center; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .block { transition: none; }
+    .block.clearing > b { animation-duration: .01s; }
+    .gain { animation-duration: .01s; }
+  }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <h1>ずらし<span>ブロック</span></h1>
+  <div class="score" id="score" aria-live="polite">0</div>
+  <div class="board" id="board">
+    <div class="field" id="field">
+      <div class="cells" id="cells"></div>
+    </div>
+    <div class="shards" id="shards"></div>
+    <div class="over" id="over" hidden>
+      <p>ゲームオーバー</p>
+      <p class="final">スコア<strong id="final">0</strong></p>
+      <div class="actions">
+        <button class="btn" id="retry" type="button">もう一度</button>
+        <button class="btn ghost" id="over-rank" type="button">ランキング</button>
+      </div>
+    </div>
+  </div>
+  <div class="foot">
+    <p class="hint">ブロックを左右にスライド。横一列そろえると消えます</p>
+    <button class="rank-btn" id="rank-btn" type="button" aria-label="ランキングを見る">
+      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <path d="M6 3h12v2h3v3a5 5 0 0 1-4.6 5A6 6 0 0 1 13 16.9V19h3v2H8v-2h3v-2.1A6 6 0 0 1 7.6 13 5 5 0 0 1 3 8V5h3V3Zm0 4H5v1a3 3 0 0 0 1.4 2.5A6 6 0 0 1 6 9V7Zm12 0v2c0 .5 0 1-.1 1.5A3 3 0 0 0 19 8V7h-1Z"/>
+      </svg>
+    </button>
+  </div>
+</div>
+
+<div class="modal" id="modal" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="rank-title">
+    <h2 id="rank-title">ランキング</h2>
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" id="tab-all" aria-selected="true">みんな</button>
+      <button type="button" role="tab" id="tab-me" aria-selected="false">じぶん</button>
+    </div>
+    <form class="nick" id="nick-row" hidden>
+      <label for="nick">なまえ</label>
+      <input id="nick" type="text" maxlength="12" placeholder="ランキングに出す名前" autocomplete="nickname">
+      <button class="btn small" id="nick-save" type="submit">保存</button>
+    </form>
+    <ol id="rank-list"></ol>
+    <p class="note" id="rank-note" hidden></p>
+    <button class="btn" id="rank-close" type="button">閉じる</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  const COLS = 7, ROWS = 8;
+  const COLORS = ['c1', 'c2', 'c3', 'c4', 'c5', 'c6'];
+  // 横幅ごとの出現重み（横長ほど出にくい）。確率調整はここで行う
+  const WIDTH_WEIGHTS = [[1, 40], [2, 30], [3, 20], [4, 10]];
+  const GAP_RATE = 0.4;             // 行生成時に空きマスを入れる確率
+  const MIN_FILL = 3, MAX_FILL = 6; // 1行あたりのブロックのマス数
+  // 連鎖ごとの1行あたりの得点（1連鎖, 2連鎖, 3連鎖, 4連鎖以降）
+  const CHAIN_SCORES = [100, 300, 500, 1000];
+  const ALL_CLEAR_BONUS = 1000;     // 全消しボーナス
+  const RANK_SIZE = 20;
+  const T_FALL = 210, T_CLEAR = 270, T_RISE = 220;
+
+  const $ = id => document.getElementById(id);
+  const field = $('field'), cellsEl = $('cells'), overEl = $('over');
+  const boardEl = $('board'), shardsEl = $('shards'), scoreEl = $('score');
+  for (let i = 0; i < COLS * ROWS; i++) cellsEl.appendChild(document.createElement('i'));
+
+  let blocks = [];   // {id, row(0=最下段), col(左端), w, color}
+  let nextId = 1;
+  let busy = false;
+  let over = false;
+  let score = 0;
+  const els = new Map();
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const fmt = n => n.toLocaleString('ja-JP');
+  const rand = (a, b) => a + Math.random() * (b - a);
+
+  // ---------- 盤面ロジック ----------
+  function makeGrid(except) {
+    const g = Array.from({ length: ROWS + 1 }, () => Array(COLS).fill(null));
+    for (const b of blocks) {
+      if (b === except) continue;
+      for (let i = 0; i < b.w; i++) g[b.row][b.col + i] = b;
+    }
+    return g;
+  }
+
+  function randWidth() {
+    const total = WIDTH_WEIGHTS.reduce((s, [, w]) => s + w, 0);
+    let r = Math.random() * total;
+    for (const [width, w] of WIDTH_WEIGHTS) { if ((r -= w) < 0) return width; }
+    return 1;
+  }
+
+  // 1行ぶんのブロック配置 [{col,w}] を作る（3〜6マス）
+  function genRow() {
+    for (;;) {
+      const segs = [];
+      let col = 0, count = 0;
+      while (col < COLS) {
+        if (Math.random() < GAP_RATE) { col++; continue; }
+        const w = Math.min(randWidth(), COLS - col);
+        segs.push({ col, w });
+        col += w; count += w;
+      }
+      if (count >= MIN_FILL && count <= MAX_FILL) return segs;
+    }
+  }
+
+  const occupancy = segs => {
+    const o = Array(COLS).fill(false);
+    for (const s of segs) for (let i = 0; i < s.w; i++) o[s.col + i] = true;
+    return o;
+  };
+
+  // 下の行に支えのある（落下しない）行を作る
+  function genSupportedRow(below) {
+    for (let t = 0; t < 400; t++) {
+      const segs = genRow();
+      if (segs.every(s => below.slice(s.col, s.col + s.w).some(Boolean))) return segs;
+    }
+    return null;
+  }
+
+  function addRow(segs, row) {
+    for (const s of segs) {
+      blocks.push({ id: nextId++, row, col: s.col, w: s.w, color: COLORS[Math.floor(Math.random() * COLORS.length)] });
+    }
+  }
+
+  // 初期状態：下3行
+  function fillInitial() {
+    let r0, r1, r2;
+    do {
+      r0 = genRow();
+      r1 = genSupportedRow(occupancy(r0));
+      r2 = r1 && genSupportedRow(occupancy(r1));
+    } while (!r2);
+    addRow(r0, 0); addRow(r1, 1); addRow(r2, 2);
+  }
+
+  // 落下：下に1マスも支えがないブロックを落とす。動いたら true
+  function applyGravity() {
+    const g = Array.from({ length: ROWS + 1 }, () => Array(COLS).fill(false));
+    let moved = false;
+    for (const b of [...blocks].sort((a, c) => a.row - c.row)) {
+      let r = b.row;
+      while (r > 0) {
+        let supported = false;
+        for (let i = 0; i < b.w; i++) if (g[r - 1][b.col + i]) { supported = true; break; }
+        if (supported) break;
+        r--;
+      }
+      if (r !== b.row) { b.row = r; moved = true; }
+      for (let i = 0; i < b.w; i++) g[r][b.col + i] = true;
+    }
+    return moved;
+  }
+
+  // 消化：横7マスそろった行のブロックを取り除いて返す
+  function takeFullRows() {
+    const g = makeGrid();
+    const full = [];
+    for (let r = 0; r < ROWS; r++) if (g[r].every(Boolean)) full.push(r);
+    if (!full.length) return { rows: full, removed: [] };
+    const set = new Set(full);
+    const removed = blocks.filter(b => set.has(b.row));
+    blocks = blocks.filter(b => !set.has(b.row));
+    return { rows: full, removed };
+  }
+
+  // ---------- 描画 ----------
+  function place(el, b) {
+    el.style.left = (b.col / COLS * 100) + '%';
+    el.style.bottom = (b.row / ROWS * 100) + '%';
+    el.style.width = (b.w / COLS * 100) + '%';
+  }
+
+  function render() {
+    const alive = new Set(blocks.map(b => b.id));
+    for (const [id, el] of els) {
+      if (!alive.has(id) && !el.classList.contains('clearing')) { el.remove(); els.delete(id); }
+    }
+    for (const b of blocks) {
+      let el = els.get(b.id);
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'block ' + b.color;
+        el.appendChild(document.createElement('b'));
+        el.dataset.id = b.id;
+        el.addEventListener('pointerdown', onDown);
+        // 1段下から出てくるように見せる
+        place(el, { ...b, row: b.row - 1 });
+        field.appendChild(el);
+        el.getBoundingClientRect();
+        els.set(b.id, el);
+      }
+      place(el, b);
+    }
+  }
+
+  // ---------- スコア ----------
+  let shownScore = 0, scoreAnim = 0;
+  function showScore(instant) {
+    cancelAnimationFrame(scoreAnim);
+    if (instant) { shownScore = score; scoreEl.textContent = fmt(score); return; }
+    const from = shownScore, to = score, t0 = performance.now(), dur = 400;
+    const step = now => {
+      const k = Math.min(1, (now - t0) / dur);
+      shownScore = Math.round(from + (to - from) * (1 - (1 - k) ** 3));
+      scoreEl.textContent = fmt(shownScore);
+      if (k < 1) scoreAnim = requestAnimationFrame(step);
+    };
+    scoreAnim = requestAnimationFrame(step);
+  }
+
+  function popGain(points, chain, rows, label) {
+    const g = document.createElement('div');
+    g.className = 'gain';
+    const mid = rows.reduce((s, r) => s + r, 0) / rows.length;
+    g.style.bottom = ((mid + .5) / ROWS * 100) + '%';
+    g.textContent = '+' + fmt(points);
+    if (label || chain > 1) {
+      const s = document.createElement('small');
+      s.textContent = label || chain + '連鎖';
+      g.appendChild(s);
+    }
+    field.appendChild(g);
+    setTimeout(() => g.remove(), 950);
+  }
+
+  // ---------- ターン処理 ----------
+  // 落下と消化を繰り返す。呼び出しごとに連鎖数は1から数え直す
+  async function settle() {
+    let chain = 0;
+    for (;;) {
+      const moved = applyGravity();
+      if (moved) { render(); await sleep(T_FALL); }
+      const { rows, removed } = takeFullRows();
+      if (rows.length) {
+        chain++;
+        const per = CHAIN_SCORES[Math.min(chain, CHAIN_SCORES.length) - 1];
+        const points = per * rows.length;
+        score += points;
+        showScore();
+        popGain(points, chain, rows);
+        for (const b of removed) els.get(b.id)?.classList.add('clearing');
+        await sleep(T_CLEAR);
+        for (const b of removed) { els.get(b.id)?.remove(); els.delete(b.id); }
+        continue;
+      }
+      if (!moved) return;
+    }
+  }
+
+  async function afterMove() {
+    busy = true;
+    try {
+      await settle();
+      for (;;) {
+        if (blocks.length === 0) {
+          await allClearEffect();    // 全消しボーナス＋演出
+          fillInitial();             // 全消し → 初期状態（3行）に戻す
+        } else {
+          if (blocks.some(b => b.row >= ROWS - 1)) { endGame(); return; }
+          for (const b of blocks) b.row++;
+          addRow(genRow(), 0);       // 最下段にせり上げ
+        }
+        render();
+        await sleep(T_RISE);
+        await settle();              // 生成後の消化は連鎖が途切れた扱い（100点から）
+        if (blocks.length) break;
+      }
+    } catch (err) {
+      // 想定外のエラーでも盤面が空のまま止まらないようにする
+      console.error(err);
+      if (!blocks.length) { fillInitial(); render(); }
+    } finally {
+      if (!over) busy = false;
+    }
+  }
+
+  // ---------- 全消し演出 ----------
+  function restartAnim(el, cls) {
+    el.classList.remove(cls);
+    el.getBoundingClientRect();
+    el.classList.add(cls);
+  }
+
+  function sparkles() {
+    const w = boardEl.clientWidth, h = boardEl.clientHeight;
+    for (let i = 0; i < 40; i++) {
+      const s = document.createElement('div');
+      s.className = 'shard';
+      const size = rand(6, 13);
+      Object.assign(s.style, {
+        left: w / 2 - size / 2 + 'px', top: h / 2 - size / 2 + 'px',
+        width: size + 'px', height: size + 'px',
+        background: `var(--c${1 + (i % 6)})`,
+        borderRadius: Math.random() < .5 ? '50%' : '3px',
+      });
+      shardsEl.appendChild(s);
+      const a = rand(0, Math.PI * 2), d = rand(.25, .55) * w;
+      const x = Math.cos(a) * d, y = Math.sin(a) * d;
+      s.animate([
+        { transform: 'translate(0,0) rotate(0deg) scale(.4)', opacity: 1 },
+        { transform: `translate(${x}px,${y}px) rotate(${rand(-360, 360)}deg) scale(1)`, opacity: 1, offset: .55 },
+        { transform: `translate(${x * 1.1}px,${y * 1.1 + 60}px) rotate(${rand(-540, 540)}deg) scale(.7)`, opacity: 0 },
+      ], { duration: rand(1000, 1400), easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'forwards' });
+    }
+  }
+
+  async function allClearEffect() {
+    score += ALL_CLEAR_BONUS;
+    showScore();
+    restartAnim(scoreEl, 'bump');
+    restartAnim(boardEl, 'flash');
+    const box = document.createElement('div');
+    box.className = 'allclear';
+    const inner = document.createElement('div');
+    inner.className = 'ac-text';
+    const t1 = document.createElement('div'); t1.className = 'ac-title'; t1.textContent = '全消し！';
+    const t2 = document.createElement('div'); t2.className = 'ac-pts'; t2.textContent = '+' + fmt(ALL_CLEAR_BONUS);
+    inner.append(t1, t2);
+    box.appendChild(inner);
+    boardEl.appendChild(box);
+    if (!reduceMotion) sparkles();
+    await sleep(reduceMotion ? 700 : 1400);
+    box.remove();
+    shardsEl.replaceChildren();
+  }
+
+  // ---------- ゲームオーバー演出（ブロックが砕け散る） ----------
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function jaggedPolygon() {
+    const pts = [
+      [rand(0, 25), rand(0, 25)], [rand(40, 60), rand(0, 15)], [rand(75, 100), rand(0, 25)],
+      [rand(85, 100), rand(40, 60)], [rand(75, 100), rand(75, 100)], [rand(40, 60), rand(85, 100)],
+      [rand(0, 25), rand(75, 100)], [rand(0, 15), rand(40, 60)],
+    ];
+    return 'polygon(' + pts.map(([x, y]) => `${x.toFixed(0)}% ${y.toFixed(0)}%`).join(',') + ')';
+  }
+
+  function shatterBlock(el, br, delay) {
+    const inner = el.firstChild;
+    const r = inner.getBoundingClientRect();
+    const color = getComputedStyle(inner).backgroundColor;
+    const nx = Math.max(2, Math.round(r.width / (r.height / 2)));
+    const ny = 2;
+    const pw = r.width / nx, ph = r.height / ny;
+    const cx = br.left + br.width / 2;
+    setTimeout(() => {
+      el.style.visibility = 'hidden';
+      for (let ix = 0; ix < nx; ix++) {
+        for (let iy = 0; iy < ny; iy++) {
+          const s = document.createElement('div');
+          s.className = 'shard';
+          const x = r.left - br.left + ix * pw, y = r.top - br.top + iy * ph;
+          Object.assign(s.style, {
+            left: x + 'px', top: y + 'px', width: pw + 1 + 'px', height: ph + 1 + 'px',
+            background: color, clipPath: jaggedPolygon(),
+          });
+          shardsEl.appendChild(s);
+          const px = r.left + ix * pw + pw / 2;
+          const vx = (px - cx) * rand(0.4, 1.1) + rand(-50, 50);
+          const vy = rand(-170, -60);
+          const g = rand(380, 520);
+          const rot = rand(-540, 540);
+          s.animate([
+            { transform: 'translate(0,0) rotate(0deg) scale(1)', opacity: 1 },
+            { transform: `translate(${vx * .5}px,${vy * .5 + g * .25}px) rotate(${rot * .5}deg) scale(.9)`, opacity: 1, offset: .5 },
+            { transform: `translate(${vx}px,${vy + g}px) rotate(${rot}deg) scale(.6)`, opacity: 0 },
+          ], { duration: rand(850, 1250), easing: 'linear', fill: 'forwards' });
+        }
+      }
+    }, delay);
+  }
+
+  let lastRecord = null;
+
+  async function endGame() {
+    over = true;
+    busy = true;
+    const record = { score, at: Date.now() };
+    lastRecord = record;
+    saveScore(record);
+    if (!reduceMotion) {
+      boardEl.classList.remove('quake');
+      boardEl.getBoundingClientRect();
+      boardEl.classList.add('quake');
+      for (const el of els.values()) el.classList.add('cracked');
+      await sleep(360);
+      const br = boardEl.getBoundingClientRect();
+      [...blocks].sort((a, b) => b.row - a.row).forEach(b => {
+        const el = els.get(b.id);
+        if (el) shatterBlock(el, br, (ROWS - 1 - b.row) * 45 + rand(0, 60));
+      });
+      await sleep(ROWS * 45 + 1300);
+    } else {
+      for (const el of els.values()) el.style.visibility = 'hidden';
+    }
+    shardsEl.replaceChildren();
+    busy = false;
+    showOver();
+  }
+
+  function showOver() {
+    $('final').textContent = fmt(score);
+    overEl.hidden = false;
+    $('retry').focus();
+  }
+
+  function newGame() {
+    shardsEl.replaceChildren();
+    boardEl.classList.remove('quake');
+    for (const el of els.values()) el.remove();
+    els.clear();
+    blocks = []; over = false; busy = false; score = 0;
+    showScore(true);
+    overEl.hidden = true;
+    fillInitial();
+    render();
+  }
+
+  // ---------- ランキング（記録の保存先：Firebase Firestore） ----------
+  // みんな : Firestore の scores コレクション（誰でも読める・新規追加だけできる）
+  // じぶん : このブラウザ（localStorage）
+
+  // ↓↓↓ Firebase コンソールで表示される firebaseConfig の中身をここに貼り付ける ↓↓↓
+  const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyCva-_ozZtNgTLfC0eLRAsKLUyTjikTfGw",
+  authDomain: "bootleg-sliding-puzzle.firebaseapp.com",
+  projectId: "bootleg-sliding-puzzle",
+  storageBucket: "bootleg-sliding-puzzle.firebasestorage.app",
+  messagingSenderId: "547833718098",
+  appId: "1:547833718098:web:28751e36efdc1b802cc68b",
+  measurementId: "G-MJ4HFCV0PH"
+};
+  /* 貼り付け後の例:
+  const FIREBASE_CONFIG = {
+    apiKey: "AIza....",
+    authDomain: "your-project.firebaseapp.com",
+    projectId: "your-project",
+    storageBucket: "your-project.appspot.com",
+    messagingSenderId: "1234567890",
+    appId: "1:1234567890:web:abcdef"
+  };
+  */
+  // ↑↑↑ ここまで ↑↑↑
+
+  const FB_VER = '10.12.2';
+  const LS_KEY = 'zurashi-block-scores', LS_NICK = 'zurashi-block-nick', LS_PID = 'zurashi-block-pid';
+  const NICK_MAX = 12;
+  let db = null, fs = null;
+  let sharedBlocked = false;
+
+  const lsGet = (k, fb) => { try { return localStorage.getItem(k) ?? fb; } catch (e) { return fb; } };
+  const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* 保存できない環境 */ } };
+  const lsLoad = () => { try { return JSON.parse(lsGet(LS_KEY, '[]')) || []; } catch (e) { return []; } };
+  const cleanNick = s => String(s || '').replace(/\s+/g, ' ').trim().slice(0, NICK_MAX);
+  const withTimeout = (p, ms = 10000) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+
+  // 書き込みは1つずつ順番に行う
+  let queue = Promise.resolve();
+  const enqueue = fn => (queue = queue.then(fn).catch(e => console.error(e)));
+
+  // このブラウザのプレイヤーを見分けるためのランダムな記号（個人情報は含まない）
+  const uid = (() => {
+    let p = lsGet(LS_PID, '');
+    if (!/^[a-z0-9]{12}$/.test(p)) {
+      const abc = 'abcdefghijklmnopqrstuvwxyz0123456789';
+      p = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => abc[b % 36]).join('');
+      lsSet(LS_PID, p);
+    }
+    return p;
+  })();
+
+  const storeReady = (async () => {
+    if (!FIREBASE_CONFIG) return;
+    try {
+      const app = await import(`https://www.gstatic.com/firebasejs/${FB_VER}/firebase-app.js`);
+      fs = await import(`https://www.gstatic.com/firebasejs/${FB_VER}/firebase-firestore.js`);
+      db = fs.getFirestore(app.initializeApp(FIREBASE_CONFIG));
+    } catch (e) { console.error(e); db = null; }
+  })();
+
+  function saveScore(rec) {
+    // じぶんの記録はこのブラウザに保存
+    const list = lsLoad();
+    list.push(rec);
+    list.sort((a, b) => b.score - a.score);
+    lsSet(LS_KEY, JSON.stringify(list.slice(0, 100)));
+    // みんなの記録は Firestore に追加
+    return enqueue(async () => {
+      await storeReady;
+      if (!db) return;
+      try {
+        await withTimeout(fs.addDoc(fs.collection(db, 'scores'), {
+          name: cleanNick(lsGet(LS_NICK, '')) || 'ななし',
+          score: rec.score,
+          pid: uid,
+          at: rec.at,
+          createdAt: fs.serverTimestamp(),
+        }));
+        sharedBlocked = false;
+      } catch (e) { console.error(e); sharedBlocked = true; }
+    });
+  }
+
+  // 名前はこのブラウザに保存し、次の記録から使う
+  function saveNick(nick) {
+    lsSet(LS_NICK, nick);
+    return Promise.resolve();
+  }
+
+  async function loadShared() {
+    await storeReady;
+    await queue;
+    if (!db) return { unavailable: true, list: [] };
+    const q = fs.query(fs.collection(db, 'scores'), fs.orderBy('score', 'desc'), fs.limit(RANK_SIZE));
+    const snap = await withTimeout(fs.getDocs(q));
+    const list = snap.docs.map(d => {
+      const x = d.data() || {};
+      return { uid: String(x.pid || ''), name: cleanNick(x.name) || 'ななし', score: Number(x.score) || 0, at: Number(x.at) || 0 };
+    });
+    return { list };
+  }
+
+  async function loadMine() {
+    return { list: lsLoad().slice(0, RANK_SIZE), where: 'browser' };
+  }
+
+  const modal = $('modal'), rankList = $('rank-list'), rankNote = $('rank-note');
+  const tabAll = $('tab-all'), tabMe = $('tab-me'), nickRow = $('nick-row'), nickInput = $('nick');
+  let returnFocus = null;
+  let tab = lsGet('zurashi-block-tab', 'all') === 'me' ? 'me' : 'all';
+  let loadSeq = 0;
+
+  const fmtWhen = at => {
+    const d = new Date(at);
+    return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  };
+
+  function note(text) { rankNote.textContent = text; rankNote.hidden = !text; }
+
+  function rowEl(i, name, when, points, latest, me) {
+    const li = document.createElement('li');
+    if (latest) li.classList.add('latest');
+    const rk = document.createElement('span'); rk.className = 'rk'; rk.textContent = (i + 1) + '位';
+    const who = document.createElement('span'); who.className = 'who';
+    if (name) {
+      const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = name;
+      if (me) { const y = document.createElement('em'); y.textContent = 'あなた'; nm.appendChild(y); }
+      who.appendChild(nm);
+    }
+    const w = document.createElement('span'); w.className = 'when'; w.textContent = when;
+    who.appendChild(w);
+    const pts = document.createElement('span'); pts.className = 'pts'; pts.textContent = fmt(points);
+    li.append(rk, who, pts);
+    return li;
+  }
+
+  async function showTab(next) {
+    tab = next;
+    lsSet('zurashi-block-tab', tab);
+    tabAll.setAttribute('aria-selected', String(tab === 'all'));
+    tabMe.setAttribute('aria-selected', String(tab === 'me'));
+    const seq = ++loadSeq;
+    rankList.replaceChildren();
+    note('読み込み中…');
+    await storeReady;
+    nickRow.hidden = !(tab === 'all' && db);
+    try {
+      if (tab === 'all') {
+        const res = await loadShared();
+        if (seq !== loadSeq) return;
+        if (res.unavailable) { note('みんなのランキングは準備中です（Firebase の設定がまだありません）'); return; }
+        res.list.forEach((r, i) => rankList.appendChild(rowEl(i, r.name, fmtWhen(r.at), r.score,
+          lastRecord && r.uid === uid && r.at === lastRecord.at, r.uid === uid)));
+        if (!res.list.length) note('まだ記録がありません。ゲームオーバーになるとスコアが記録されます');
+        else note(sharedBlocked ? '直前の記録をみんなのランキングへ送れませんでした。「じぶん」には保存されています' : '');
+      } else {
+        const res = await loadMine();
+        if (seq !== loadSeq) return;
+        res.list.forEach((r, i) => rankList.appendChild(rowEl(i, '', fmtWhen(r.at), Number(r.score) || 0,
+          lastRecord && r.at === lastRecord.at && r.score === lastRecord.score, false)));
+        if (!res.list.length) note('まだ記録がありません。ゲームオーバーになるとスコアが記録されます');
+        else note(res.where === 'browser' ? 'このブラウザに保存された記録です' : '');
+      }
+    } catch (e) {
+      if (seq === loadSeq) note('ランキングを読み込めませんでした。時間をおいてもう一度開いてください');
+    }
+  }
+
+  function openRanking() {
+    returnFocus = document.activeElement;
+    modal.hidden = false;
+    nickInput.value = lsGet(LS_NICK, '');
+    $('rank-close').focus();
+    showTab(tab);
+  }
+
+  function closeRanking() {
+    modal.hidden = true;
+    returnFocus?.focus?.();
+  }
+
+  async function onNickSave(e) {
+    e.preventDefault();
+    const nick = cleanNick(nickInput.value);
+    nickInput.value = nick;
+    const btn = $('nick-save');
+    btn.disabled = true;
+    await saveNick(nick);
+    btn.disabled = false;
+    btn.textContent = '保存しました';
+    setTimeout(() => { btn.textContent = '保存'; }, 1500);
+    if (tab === 'all') showTab('all');
+  }
+
+  $('rank-btn').addEventListener('click', openRanking);
+  $('over-rank').addEventListener('click', openRanking);
+  $('rank-close').addEventListener('click', closeRanking);
+  tabAll.addEventListener('click', () => showTab('all'));
+  tabMe.addEventListener('click', () => showTab('me'));
+  nickRow.addEventListener('submit', onNickSave);
+  modal.addEventListener('click', e => { if (e.target === modal) closeRanking(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !modal.hidden) closeRanking(); });
+
+  // ---------- 操作（スライド） ----------
+  let drag = null;
+
+  function onDown(e) {
+    if (busy || over || drag) return;
+    const id = Number(e.currentTarget.dataset.id);
+    const b = blocks.find(x => x.id === id);
+    if (!b) return;
+    const g = makeGrid(b);
+    let minCol = b.col, maxCol = b.col;
+    while (minCol > 0 && !g[b.row][minCol - 1]) minCol--;
+    while (maxCol + b.w < COLS && !g[b.row][maxCol + b.w]) maxCol++;
+    const el = e.currentTarget;
+    el.setPointerCapture(e.pointerId);
+    el.classList.add('dragging');
+    drag = { b, el, startX: e.clientX, minCol, maxCol, cell: field.clientWidth / COLS, dx: 0, pid: e.pointerId };
+    el.addEventListener('pointermove', onMove);
+    el.addEventListener('pointerup', onUp);
+    el.addEventListener('pointercancel', onUp);
+  }
+
+  function onMove(e) {
+    if (!drag || e.pointerId !== drag.pid) return;
+    const { b, cell, minCol, maxCol } = drag;
+    drag.dx = Math.max((minCol - b.col) * cell, Math.min((maxCol - b.col) * cell, e.clientX - drag.startX));
+    drag.el.style.transform = `translateX(${drag.dx}px)`;
+  }
+
+  function onUp(e) {
+    if (!drag || e.pointerId !== drag.pid) return;
+    const { b, el, cell, dx } = drag;
+    el.removeEventListener('pointermove', onMove);
+    el.removeEventListener('pointerup', onUp);
+    el.removeEventListener('pointercancel', onUp);
+    drag = null;
+    const steps = Math.round(dx / cell);
+    // 見た目の位置を保ったまま新しい列へ置き換え、端数ぶんだけスナップさせる
+    b.col += steps;
+    place(el, b);
+    el.style.transform = `translateX(${dx - steps * cell}px)`;
+    el.getBoundingClientRect();
+    el.classList.remove('dragging');
+    el.style.transform = '';
+    if (steps !== 0) afterMove();
+  }
+
+  $('retry').addEventListener('click', newGame);
+
+  // ---------- 起動（更新時に盤面を保持） ----------
+  function start(data) {
+    const ok = data && data.rows === ROWS && Array.isArray(data.blocks) && data.blocks.length;
+    if (ok) {
+      blocks = data.blocks; nextId = data.nextId || 1000; score = data.score || 0;
+      over = !!data.over;
+      showScore(true);
+      render();
+      if (over) { for (const el of els.values()) el.style.visibility = 'hidden'; showOver(); }
+    } else {
+      newGame();
+    }
+  }
+  start({});
+})();
+</script>
+</body>
+</html>
