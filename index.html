@@ -275,7 +275,29 @@
   .tabs button[aria-selected="true"] { background: var(--paper); color: var(--ink); box-shadow: 0 1px 3px rgba(29, 58, 63, .2); }
   .tabs button:focus-visible, .nick input:focus-visible { outline: 3px solid var(--c4); outline-offset: 2px; }
   .nick { display: flex; align-items: center; gap: 8px; }
-  .nick label { font-size: .85rem; font-weight: 800; flex: none; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .me-box { display: flex; flex-direction: column; gap: 4px; }
+  .icon-btn {
+    flex: none; padding: 0; border: 0; background: none; cursor: pointer;
+    border-radius: 50%;
+  }
+  .icon-btn .avatar { width: 40px; height: 40px; font-size: 1.05rem; box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--c4); }
+  .icon-btn:focus-visible { outline: 3px solid var(--c4); outline-offset: 4px; }
+  .icon-tools { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: .75rem; color: var(--ink-soft); }
+  .linkish { font: inherit; border: 0; background: none; padding: 2px 0; color: var(--c1); text-decoration: underline; cursor: pointer; flex: none; }
+  .icon-msg { margin: 0; font-size: .8rem; color: var(--ink); }
+  .avatar {
+    flex: none;
+    width: 32px; height: 32px;
+    border-radius: 50%;
+    overflow: hidden;
+    display: grid; place-items: center;
+    background: var(--col, var(--ground));
+    color: var(--paper);
+    font-weight: 800; font-size: .9rem;
+    line-height: 1;
+  }
+  .avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .nick input {
     flex: 1; min-width: 0;
     font: inherit; font-size: 1rem;
@@ -285,7 +307,9 @@
   }
   .btn.small { padding: 7px 14px; font-size: .85rem; flex: none; }
   .btn:disabled { opacity: .6; cursor: default; }
-  .sheet .who { display: flex; flex-direction: column; min-width: 0; }
+  .sheet li { align-items: center; }
+  .sheet .who { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .sheet .who .txt { display: flex; flex-direction: column; min-width: 0; }
   .sheet .nm { font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sheet .nm em { font-style: normal; font-size: .7rem; margin-left: 6px; padding: 1px 6px; border-radius: 999px; background: var(--c4); color: var(--paper); vertical-align: 2px; }
   .sheet .who .when { text-align: left; }
@@ -339,11 +363,20 @@
       <button type="button" role="tab" id="tab-all" aria-selected="true">みんな</button>
       <button type="button" role="tab" id="tab-me" aria-selected="false">じぶん</button>
     </div>
-    <form class="nick" id="nick-row" hidden>
-      <label for="nick">なまえ</label>
-      <input id="nick" type="text" maxlength="12" placeholder="ランキングに出す名前" autocomplete="nickname">
-      <button class="btn small" id="nick-save" type="submit">保存</button>
-    </form>
+    <div class="me-box" id="nick-row" hidden>
+      <form class="nick">
+        <button type="button" class="icon-btn" id="icon-btn" aria-label="アイコン画像を選ぶ"></button>
+        <label for="nick" class="sr">なまえ</label>
+        <input id="nick" type="text" maxlength="12" placeholder="ランキングに出す名前" autocomplete="nickname">
+        <button class="btn small" id="nick-save" type="submit">保存</button>
+      </form>
+      <div class="icon-tools">
+        <span>丸いアイコンを押すと画像を選べます</span>
+        <button type="button" class="linkish" id="icon-clear" hidden>アイコンを外す</button>
+      </div>
+      <p class="icon-msg" id="icon-msg" hidden></p>
+      <input type="file" id="icon-file" accept="image/*" hidden>
+    </div>
     <ol id="rank-list"></ol>
     <p class="note" id="rank-note" hidden></p>
     <button class="btn" id="rank-close" type="button">閉じる</button>
@@ -769,8 +802,9 @@
   let queue = Promise.resolve();
   const enqueue = fn => (queue = queue.then(fn).catch(e => console.error(e)));
 
-  // このブラウザのプレイヤーを見分けるためのランダムな記号（個人情報は含まない）
-  const uid = (() => {
+  // プレイヤーを見分けるid。Firebase の匿名ログインのid（ブラウザごと）を使う
+  // Firebase が使えないときはこのブラウザ用のランダムな記号（個人情報は含まない）
+  let uid = (() => {
     let p = lsGet(LS_PID, '');
     if (!/^[a-z0-9]{12}$/.test(p)) {
       const abc = 'abcdefghijklmnopqrstuvwxyz0123456789';
@@ -779,15 +813,88 @@
     }
     return p;
   })();
+  let signedIn = false;
 
   const storeReady = (async () => {
     if (!FIREBASE_CONFIG) return;
     try {
       const app = await import(`https://www.gstatic.com/firebasejs/${FB_VER}/firebase-app.js`);
       fs = await import(`https://www.gstatic.com/firebasejs/${FB_VER}/firebase-firestore.js`);
-      db = fs.getFirestore(app.initializeApp(FIREBASE_CONFIG));
+      const fa = await import(`https://www.gstatic.com/firebasejs/${FB_VER}/firebase-auth.js`);
+      const fbApp = app.initializeApp(FIREBASE_CONFIG);
+      db = fs.getFirestore(fbApp);
+      try {
+        const cred = await withTimeout(fa.signInAnonymously(fa.getAuth(fbApp)));
+        uid = cred.user.uid;
+        signedIn = true;
+      } catch (e) {
+        console.error('匿名ログインに失敗しました（Firebase の Authentication で「匿名」を有効にしてください）', e);
+      }
     } catch (e) { console.error(e); db = null; }
   })();
+
+  // ---------- アイコン ----------
+  const ICON_PX = 96, ICON_MAX_LEN = 24000;
+  const ICON_RE = /^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/;
+  const LS_ICON = 'zurashi-block-icon';
+  const iconCache = new Map();   // uid -> dataURL（'' はアイコンなし）
+  let iconCacheAt = 0;
+
+  // 画像を中央で正方形に切り抜き、小さく圧縮した dataURL にする
+  async function makeIcon(file) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      await new Promise((res, rej) => {
+        img.onload = res;
+        img.onerror = () => rej(new Error('画像を読み込めませんでした'));
+        img.src = url;
+      });
+      const s = Math.min(img.naturalWidth, img.naturalHeight);
+      if (!s) throw new Error('画像を読み込めませんでした');
+      const cv = document.createElement('canvas');
+      cv.width = cv.height = ICON_PX;
+      const ctx = cv.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, ICON_PX, ICON_PX);
+      ctx.drawImage(img, (img.naturalWidth - s) / 2, (img.naturalHeight - s) / 2, s, s, 0, 0, ICON_PX, ICON_PX);
+      for (const q of [0.82, 0.7, 0.55, 0.4]) {
+        let d = cv.toDataURL('image/webp', q);
+        if (!d.startsWith('data:image/webp')) d = cv.toDataURL('image/jpeg', q);
+        if (d.length <= ICON_MAX_LEN && ICON_RE.test(d)) return d;
+      }
+      throw new Error('画像を小さくできませんでした');
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  async function saveIcon(dataUrl) {
+    await storeReady;
+    if (!db || !signedIn) throw new Error('not signed in');
+    const ref = fs.doc(db, 'players', uid);
+    if (dataUrl) await withTimeout(fs.setDoc(ref, { icon: dataUrl, updatedAt: fs.serverTimestamp() }));
+    else await withTimeout(fs.deleteDoc(ref));
+    lsSet(LS_ICON, dataUrl);
+    iconCache.set(uid, dataUrl);
+  }
+
+  // ランキングに出ている人のアイコンをまとめて読む（5分間はキャッシュ）
+  async function loadIcons(ids) {
+    if (Date.now() - iconCacheAt > 5 * 60 * 1000) { iconCache.clear(); iconCacheAt = Date.now(); }
+    const need = ids.filter(id => id && !iconCache.has(id));
+    for (let i = 0; i < need.length; i += 30) {
+      const chunk = need.slice(i, i + 30);
+      try {
+        const snap = await withTimeout(fs.getDocs(fs.query(fs.collection(db, 'players'), fs.where(fs.documentId(), 'in', chunk))));
+        for (const id of chunk) iconCache.set(id, '');
+        for (const d of snap.docs) {
+          const icon = String(d.data()?.icon || '');
+          iconCache.set(d.id, ICON_RE.test(icon) ? icon : '');
+        }
+      } catch (e) { console.error(e); }
+    }
+  }
 
   function saveScore(rec) {
     // じぶんの記録はこのブラウザに保存
@@ -828,6 +935,8 @@
       const x = d.data() || {};
       return { uid: String(x.pid || ''), name: cleanNick(x.name) || 'ななし', score: Number(x.score) || 0, at: Number(x.at) || 0 };
     });
+    await loadIcons([...new Set(list.map(r => r.uid))]);
+    for (const r of list) r.icon = iconCache.get(r.uid) || '';
     return { list };
   }
 
@@ -848,18 +957,39 @@
 
   function note(text) { rankNote.textContent = text; rankNote.hidden = !text; }
 
-  function rowEl(i, name, when, points, latest, me) {
+  // アイコン（画像がなければ名前の1文字目を丸の中に出す）
+  function avatarEl(name, icon, seed) {
+    const a = document.createElement('span');
+    a.className = 'avatar';
+    if (icon && ICON_RE.test(icon)) {
+      const img = document.createElement('img');
+      img.src = icon;
+      img.alt = '';
+      a.appendChild(img);
+    } else {
+      let h = 0;
+      for (const ch of String(seed || name)) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+      a.classList.add('c' + (1 + (h % 6)));
+      a.textContent = Array.from(name || '？')[0];
+    }
+    return a;
+  }
+
+  function rowEl(i, name, when, points, latest, me, icon, seed) {
     const li = document.createElement('li');
     if (latest) li.classList.add('latest');
     const rk = document.createElement('span'); rk.className = 'rk'; rk.textContent = (i + 1) + '位';
     const who = document.createElement('span'); who.className = 'who';
+    if (name) who.appendChild(avatarEl(name, icon, seed));
+    const txt = document.createElement('span'); txt.className = 'txt';
+    who.appendChild(txt);
     if (name) {
       const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = name;
       if (me) { const y = document.createElement('em'); y.textContent = 'あなた'; nm.appendChild(y); }
-      who.appendChild(nm);
+      txt.appendChild(nm);
     }
     const w = document.createElement('span'); w.className = 'when'; w.textContent = when;
-    who.appendChild(w);
+    txt.appendChild(w);
     const pts = document.createElement('span'); pts.className = 'pts'; pts.textContent = fmt(points);
     li.append(rk, who, pts);
     return li;
@@ -881,7 +1011,7 @@
         if (seq !== loadSeq) return;
         if (res.unavailable) { note('みんなのランキングは準備中です（Firebase の設定がまだありません）'); return; }
         res.list.forEach((r, i) => rankList.appendChild(rowEl(i, r.name, fmtWhen(r.at), r.score,
-          lastRecord && r.uid === uid && r.at === lastRecord.at, r.uid === uid)));
+          lastRecord && r.uid === uid && r.at === lastRecord.at, r.uid === uid, r.icon, r.uid)));
         if (!res.list.length) note('まだ記録がありません。ゲームオーバーになるとスコアが記録されます');
         else note(sharedBlocked ? '直前の記録をみんなのランキングへ送れませんでした。「じぶん」には保存されています' : '');
       } else {
@@ -901,9 +1031,50 @@
     returnFocus = document.activeElement;
     modal.hidden = false;
     nickInput.value = lsGet(LS_NICK, '');
+    paintMyIcon();
     $('rank-close').focus();
     showTab(tab);
   }
+
+  // 自分のアイコンの表示と変更
+  const iconBtn = $('icon-btn'), iconFile = $('icon-file'), iconClear = $('icon-clear'), iconMsg = $('icon-msg');
+
+  function paintMyIcon() {
+    const icon = lsGet(LS_ICON, '');
+    iconBtn.replaceChildren(avatarEl(cleanNick(nickInput.value) || 'ななし', icon, uid));
+    iconClear.hidden = !icon;
+  }
+
+  function iconNote(text) { iconMsg.textContent = text; iconMsg.hidden = !text; }
+
+  iconBtn.addEventListener('click', () => iconFile.click());
+  iconFile.addEventListener('change', async () => {
+    const file = iconFile.files && iconFile.files[0];
+    iconFile.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) { iconNote('画像ファイルを選んでください'); return; }
+    iconNote('アイコンを保存しています…');
+    try {
+      const d = await makeIcon(file);
+      await saveIcon(d);
+      paintMyIcon();
+      iconNote('アイコンを保存しました');
+      if (tab === 'all') showTab('all');
+    } catch (e) {
+      console.error(e);
+      iconNote(signedIn ? 'アイコンを保存できませんでした。別の画像で試してください' : 'アイコンを保存できませんでした（ログインの準備ができていません）');
+    }
+  });
+  iconClear.addEventListener('click', async () => {
+    iconNote('アイコンを外しています…');
+    try {
+      await saveIcon('');
+      paintMyIcon();
+      iconNote('アイコンを外しました');
+      if (tab === 'all') showTab('all');
+    } catch (e) { console.error(e); iconNote('アイコンを外せませんでした'); }
+  });
+  nickInput.addEventListener('input', paintMyIcon);
 
   function closeRanking() {
     modal.hidden = true;
