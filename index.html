@@ -320,6 +320,28 @@
   .sheet .empty, .sheet .note { margin: 0; text-align: center; color: var(--ink-soft); font-size: .85rem; }
   .sheet .btn { align-self: center; }
 
+  .foot-btns { flex: none; display: flex; align-items: center; gap: 10px; }
+  .snd-btn {
+    flex: none;
+    width: 44px; height: 44px; padding: 0;
+    border-radius: 50%;
+    border: 3px solid var(--paper);
+    background: var(--c3);
+    color: var(--paper);
+    display: grid; place-items: center;
+    cursor: pointer;
+    box-shadow: inset 0 -4px 0 var(--shade), 0 4px 10px rgba(29, 58, 63, .2);
+  }
+  .snd-btn[aria-pressed="false"] { background: var(--ink-soft); }
+  .snd-btn svg { width: 22px; height: 22px; }
+  .snd-btn:focus-visible { outline: 3px solid var(--c4); outline-offset: 3px; }
+  .lead { margin: 0; text-align: center; font-size: .85rem; color: var(--ink-soft); }
+  .label { margin: 0; font-size: .8rem; font-weight: 800; color: var(--ink-soft); }
+  .tabs button[aria-checked="true"] { background: var(--paper); color: var(--ink); box-shadow: 0 1px 3px rgba(29, 58, 63, .2); }
+  .tabs button:focus-visible { outline: 3px solid var(--c4); outline-offset: 2px; }
+  .nick input:focus-visible { outline: 3px solid var(--c4); outline-offset: 2px; }
+  .sheet .btn.go { align-self: stretch; padding: 12px 24px; font-size: 1.1rem; }
+
   @media (prefers-reduced-motion: reduce) {
     .block { transition: none; }
     .block.clearing > b { animation-duration: .01s; }
@@ -348,12 +370,46 @@
   </div>
   <div class="foot">
     <p class="hint">ブロックを左右にスライド。横一列そろえると消えます</p>
+    <div class="foot-btns">
+    <button class="snd-btn" id="snd-btn" type="button" aria-pressed="true" aria-label="効果音">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M4 9.5v5h3.5L12 18V6L7.5 9.5H4Z" fill="currentColor"/>
+        <g id="snd-waves"><path d="M15.5 9a4.5 4.5 0 0 1 0 6"/><path d="M18 6.5a8 8 0 0 1 0 11"/></g>
+        <g id="snd-mute" hidden><path d="M16 9.5l5 5M21 9.5l-5 5"/></g>
+      </svg>
+    </button>
     <button class="rank-btn" id="rank-btn" type="button" aria-label="ランキングを見る">
       <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
         <path d="M6 3h12v2h3v3a5 5 0 0 1-4.6 5A6 6 0 0 1 13 16.9V19h3v2H8v-2h3v-2.1A6 6 0 0 1 7.6 13 5 5 0 0 1 3 8V5h3V3Zm0 4H5v1a3 3 0 0 0 1.4 2.5A6 6 0 0 1 6 9V7Zm12 0v2c0 .5 0 1-.1 1.5A3 3 0 0 0 19 8V7h-1Z"/>
       </svg>
     </button>
+    </div>
   </div>
+</div>
+
+<div class="modal" id="start" hidden>
+  <form class="sheet" id="start-form" role="dialog" aria-modal="true" aria-labelledby="start-title">
+    <h2 id="start-title">ニセスリッパへようこそ</h2>
+    <p class="lead">ランキングに出す名前とアイコンを決めてね（あとからランキング画面でも変えられます）</p>
+    <div class="me-box">
+      <div class="nick">
+        <button type="button" class="icon-btn" id="start-icon-btn" aria-label="アイコン画像を選ぶ"></button>
+        <label for="start-nick" class="sr">なまえ</label>
+        <input id="start-nick" type="text" maxlength="12" placeholder="なまえ（12文字まで）" autocomplete="nickname">
+      </div>
+      <div class="icon-tools">
+        <span>丸を押すと画像を選べます</span>
+        <button type="button" class="linkish" id="start-icon-clear" hidden>アイコンを外す</button>
+      </div>
+      <p class="icon-msg" id="start-icon-msg" hidden></p>
+    </div>
+    <p class="label" id="snd-label">効果音</p>
+    <div class="tabs" role="radiogroup" aria-labelledby="snd-label">
+      <button type="button" role="radio" id="snd-on" aria-checked="true">音あり</button>
+      <button type="button" role="radio" id="snd-off" aria-checked="false">音なし</button>
+    </div>
+    <button class="btn go" id="start-go" type="submit">はじめる</button>
+  </form>
 </div>
 
 <div class="modal" id="modal" hidden>
@@ -581,6 +637,7 @@
         score += points;
         showScore();
         popGain(points, chain, rows);
+        sfx.clear(chain, rows.length);
         for (const b of removed) els.get(b.id)?.classList.add('clearing');
         await sleep(T_CLEAR);
         for (const b of removed) { els.get(b.id)?.remove(); els.delete(b.id); }
@@ -602,6 +659,7 @@
           if (blocks.some(b => b.row >= ROWS - 1)) { endGame(); return; }
           for (const b of blocks) b.row++;
           addRow(genRow(), 0);       // 最下段にせり上げ
+          sfx.rise();
         }
         render();
         await sleep(T_RISE);
@@ -650,6 +708,7 @@
   async function allClearEffect() {
     score += ALL_CLEAR_BONUS;
     showScore();
+    sfx.allClear();
     restartAnim(scoreEl, 'bump');
     restartAnim(boardEl, 'flash');
     const box = document.createElement('div');
@@ -722,12 +781,14 @@
     const record = { score, at: Date.now() };
     lastRecord = record;
     saveScore(record);
+    sfx.crack();
     if (!reduceMotion) {
       boardEl.classList.remove('quake');
       boardEl.getBoundingClientRect();
       boardEl.classList.add('quake');
       for (const el of els.values()) el.classList.add('cracked');
       await sleep(360);
+      sfx.shatter();
       const br = boardEl.getBoundingClientRect();
       [...blocks].sort((a, b) => b.row - a.row).forEach(b => {
         const el = els.get(b.id);
@@ -797,6 +858,105 @@
   const lsLoad = () => { try { return JSON.parse(lsGet(LS_KEY, '[]')) || []; } catch (e) { return []; } };
   const cleanNick = s => String(s || '').replace(/\s+/g, ' ').trim().slice(0, NICK_MAX);
   const withTimeout = (p, ms = 10000) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+
+  // ---------- 効果音（音声ファイルは使わず、ブラウザで合成する） ----------
+  const LS_SOUND = 'zurashi-block-sound';
+  let soundOn = lsGet(LS_SOUND, 'on') !== 'off';
+  const AC = window.AudioContext || window.webkitAudioContext;
+  let actx = null, master = null, noiseBuf = null;
+
+  function ac() {
+    if (!soundOn || !AC) return null;
+    try {
+      if (!actx) {
+        actx = new AC();
+        master = actx.createGain();
+        master.gain.value = 0.5;
+        master.connect(actx.destination);
+        noiseBuf = actx.createBuffer(1, Math.floor(actx.sampleRate * 0.6), actx.sampleRate);
+        const d = noiseBuf.getChannelData(0);
+        for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      }
+      if (actx.state === 'suspended') actx.resume();
+      return actx;
+    } catch (e) { return null; }
+  }
+
+  function env(c, at, dur, vol) {
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(vol, at + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    g.connect(master);
+    return g;
+  }
+
+  function tone(c, f, at, dur, type, vol, f2) {
+    const o = c.createOscillator();
+    o.type = type;
+    o.frequency.setValueAtTime(f, at);
+    if (f2) o.frequency.exponentialRampToValueAtTime(f2, at + dur);
+    o.connect(env(c, at, dur, vol));
+    o.start(at); o.stop(at + dur + 0.03);
+  }
+
+  function noise(c, at, dur, vol, filter, freq, q, f2) {
+    const s = c.createBufferSource();
+    s.buffer = noiseBuf;
+    const fl = c.createBiquadFilter();
+    fl.type = filter;
+    fl.frequency.setValueAtTime(freq, at);
+    if (f2) fl.frequency.exponentialRampToValueAtTime(f2, at + dur);
+    fl.Q.value = q;
+    s.connect(fl).connect(env(c, at, dur, vol));
+    s.start(at); s.stop(at + dur + 0.03);
+  }
+
+  const semi = (f, n) => f * 2 ** (n / 12);
+  const play = fn => { const c = ac(); if (c) { try { fn(c, c.currentTime + 0.01); } catch (e) { /* 音が出せなくても遊べる */ } } };
+
+  const sfx = {
+    // ブロックを動かした「コッ」
+    slide: () => play((c, t) => tone(c, 420, t, 0.07, 'triangle', 0.14, 260)),
+    // 行が消えた「キラン」。連鎖するほど音が高くなり、同時に消した行が多いほど音が増える
+    clear: (chain, rows) => play((c, t) => {
+      const base = semi(523.25, Math.min(chain - 1, 6) * 2);
+      noise(c, t, 0.2, 0.1, 'highpass', 4000, 0.7);
+      [0, 4, 7, 12].slice(0, Math.min(4, 1 + rows)).forEach((n, i) => {
+        tone(c, semi(base, n), t + i * 0.055, 0.3, 'triangle', 0.22);
+        tone(c, semi(base, n + 12), t + i * 0.055, 0.2, 'sine', 0.06);
+      });
+    }),
+    // 下から1行せり上がる「ズン」
+    rise: () => play((c, t) => tone(c, 140, t, 0.16, 'sine', 0.16, 80)),
+    // 全消しのファンファーレ
+    allClear: () => play((c, t) => {
+      [0, 4, 7, 12, 16, 19, 24].forEach((n, i) => {
+        tone(c, semi(523.25, n), t + i * 0.07, 0.35, 'triangle', 0.2);
+        tone(c, semi(523.25, n + 12), t + i * 0.07, 0.25, 'sine', 0.05);
+      });
+      for (let i = 0; i < 8; i++) tone(c, rand(2400, 4200), t + 0.5 + i * 0.06, 0.12, 'sine', 0.05);
+      noise(c, t + 0.45, 0.5, 0.06, 'highpass', 6000, 0.7);
+    }),
+    // ゲームオーバー：ひび割れ → 砕け散る
+    crack: () => play((c, t) => {
+      noise(c, t, 0.3, 0.35, 'lowpass', 900, 0.8, 200);
+      tone(c, 110, t, 0.35, 'sawtooth', 0.07, 45);
+    }),
+    shatter: () => play((c, t) => {
+      for (let i = 0; i < 9; i++) {
+        const at = t + i * 0.07 + rand(0, 0.04);
+        noise(c, at, 0.14, 0.14, 'bandpass', rand(2200, 5200), 2.5);
+        tone(c, rand(1800, 3600), at, 0.1, 'sine', 0.04);
+      }
+      tone(c, 330, t, 0.9, 'triangle', 0.08, 110);
+    }),
+    // はじめる・音ありにしたときの「ポポン」
+    start: () => play((c, t) => {
+      tone(c, 660, t, 0.12, 'triangle', 0.18);
+      tone(c, 990, t + 0.09, 0.18, 'triangle', 0.18);
+    }),
+  };
 
   // 書き込みは1つずつ順番に行う
   let queue = Promise.resolve();
@@ -1037,17 +1197,27 @@
   }
 
   // 自分のアイコンの表示と変更
+  // ランキング画面と「はじめる」画面の両方から使う
   const iconBtn = $('icon-btn'), iconFile = $('icon-file'), iconClear = $('icon-clear'), iconMsg = $('icon-msg');
+  const startEl = $('start'), startNick = $('start-nick');
+  const startIconBtn = $('start-icon-btn'), startIconClear = $('start-icon-clear'), startIconMsg = $('start-icon-msg');
+  let iconMsgEl = iconMsg;
 
   function paintMyIcon() {
     const icon = lsGet(LS_ICON, '');
     iconBtn.replaceChildren(avatarEl(cleanNick(nickInput.value) || 'ななし', icon, uid));
-    iconClear.hidden = !icon;
+    startIconBtn.replaceChildren(avatarEl(cleanNick(startNick.value) || 'ななし', icon, uid));
+    iconClear.hidden = startIconClear.hidden = !icon;
   }
 
-  function iconNote(text) { iconMsg.textContent = text; iconMsg.hidden = !text; }
+  function iconNote(text) {
+    for (const m of [iconMsg, startIconMsg]) { m.textContent = ''; m.hidden = true; }
+    iconMsgEl.textContent = text;
+    iconMsgEl.hidden = !text;
+  }
 
-  iconBtn.addEventListener('click', () => iconFile.click());
+  iconBtn.addEventListener('click', () => { iconMsgEl = iconMsg; iconFile.click(); });
+  startIconBtn.addEventListener('click', () => { iconMsgEl = startIconMsg; iconFile.click(); });
   iconFile.addEventListener('change', async () => {
     const file = iconFile.files && iconFile.files[0];
     iconFile.value = '';
@@ -1059,22 +1229,64 @@
       await saveIcon(d);
       paintMyIcon();
       iconNote('アイコンを保存しました');
-      if (tab === 'all') showTab('all');
+      if (!modal.hidden && tab === 'all') showTab('all');
     } catch (e) {
       console.error(e);
       iconNote(signedIn ? 'アイコンを保存できませんでした。別の画像で試してください' : 'アイコンを保存できませんでした（ログインの準備ができていません）');
     }
   });
-  iconClear.addEventListener('click', async () => {
+  async function clearIcon() {
     iconNote('アイコンを外しています…');
     try {
       await saveIcon('');
       paintMyIcon();
       iconNote('アイコンを外しました');
-      if (tab === 'all') showTab('all');
+      if (!modal.hidden && tab === 'all') showTab('all');
     } catch (e) { console.error(e); iconNote('アイコンを外せませんでした'); }
-  });
+  }
+  iconClear.addEventListener('click', () => { iconMsgEl = iconMsg; clearIcon(); });
+  startIconClear.addEventListener('click', () => { iconMsgEl = startIconMsg; clearIcon(); });
   nickInput.addEventListener('input', paintMyIcon);
+  startNick.addEventListener('input', paintMyIcon);
+
+  // ---------- 効果音のオン・オフ ----------
+  const sndBtn = $('snd-btn'), sndOnBtn = $('snd-on'), sndOffBtn = $('snd-off');
+
+  function paintSound() {
+    sndOnBtn.setAttribute('aria-checked', String(soundOn));
+    sndOffBtn.setAttribute('aria-checked', String(!soundOn));
+    sndBtn.setAttribute('aria-pressed', String(soundOn));
+    sndBtn.setAttribute('aria-label', soundOn ? '効果音：オン（押すとオフ）' : '効果音：オフ（押すとオン）');
+    $('snd-waves').toggleAttribute('hidden', !soundOn);
+    $('snd-mute').toggleAttribute('hidden', soundOn);
+  }
+
+  function setSound(on) {
+    soundOn = on;
+    lsSet(LS_SOUND, on ? 'on' : 'off');
+    paintSound();
+    if (on) sfx.start();
+  }
+
+  sndBtn.addEventListener('click', () => setSound(!soundOn));
+  sndOnBtn.addEventListener('click', () => setSound(true));
+  sndOffBtn.addEventListener('click', () => setSound(false));
+  paintSound();
+
+  // ---------- はじめる前の設定（名前・アイコン・効果音） ----------
+  function openStart() {
+    startNick.value = lsGet(LS_NICK, '');
+    paintMyIcon();
+    startEl.hidden = false;
+    $('start-go').focus();
+  }
+
+  $('start-form').addEventListener('submit', e => {
+    e.preventDefault();
+    saveNick(cleanNick(startNick.value));
+    startEl.hidden = true;
+    sfx.start();   // このクリックで音を出せるようになる（ブラウザの決まり）
+  });
 
   function closeRanking() {
     modal.hidden = true;
@@ -1107,7 +1319,7 @@
   let drag = null;
 
   function onDown(e) {
-    if (busy || over || drag) return;
+    if (busy || over || drag || !startEl.hidden) return;
     const id = Number(e.currentTarget.dataset.id);
     const b = blocks.find(x => x.id === id);
     if (!b) return;
@@ -1146,7 +1358,7 @@
     el.getBoundingClientRect();
     el.classList.remove('dragging');
     el.style.transform = '';
-    if (steps !== 0) afterMove();
+    if (steps !== 0) { sfx.slide(); afterMove(); }
   }
 
   $('retry').addEventListener('click', newGame);
@@ -1165,6 +1377,7 @@
     }
   }
   start({});
+  openStart();
 })();
 </script>
 </body>
