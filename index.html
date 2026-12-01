@@ -108,6 +108,14 @@
     box-shadow: inset 0 -5px 0 var(--shade), inset 0 3px 0 var(--shine);
   }
   .block.dragging { transition: none; cursor: grabbing; z-index: 2; }
+  /* 動かしているブロックが元にあった場所のガイド（半透明） */
+  .ghost {
+    position: absolute;
+    height: 12.5%;
+    display: flex;
+    pointer-events: none;
+  }
+  .ghost i { flex: 1; margin: 3px; border-radius: 7px; background: rgba(255, 255, 255, .28); }
   .block.dragging > b { filter: brightness(1.08); }
   .block.clearing > b { animation: pop .26s ease-in forwards; }
   @keyframes pop {
@@ -345,6 +353,22 @@
   .nick input:focus-visible { outline: 3px solid var(--c4); outline-offset: 2px; }
   .sheet .btn.go { align-self: stretch; padding: 12px 24px; font-size: 1.1rem; }
   .choice { display: flex; flex-direction: column; gap: 8px; }
+  .period-box { display: flex; flex-direction: column; gap: 8px; }
+  .tabs.four { grid-template-columns: repeat(4, 1fr); }
+  .tabs.four button { font-size: .85rem; padding: 6px 0; }
+  .chips { display: flex; justify-content: center; gap: 6px; }
+  .chips button {
+    font: inherit; font-size: .8rem; font-weight: 800;
+    padding: 4px 12px;
+    border: 2px solid var(--ground); border-radius: 999px;
+    background: var(--paper); color: var(--ink-soft);
+    cursor: pointer;
+  }
+  .chips button[aria-pressed="true"] { background: var(--c4); border-color: var(--c4); color: var(--paper); }
+  .chips button:focus-visible { outline: 3px solid var(--c4); outline-offset: 2px; }
+  .range { margin: 0; text-align: center; font-size: .8rem; font-weight: 800; color: var(--ink-soft); }
+  .sheet li:nth-child(2) .rk { color: #8fa3a6; }
+  .sheet li:nth-child(3) .rk { color: #c98a5a; }
   .center { text-align: center; }
   #reward { z-index: 30; }
   .sheet.wide { width: min(100%, 560px); }
@@ -452,6 +476,20 @@
     <div class="tabs" role="tablist">
       <button type="button" role="tab" id="tab-all" aria-selected="true">みんな</button>
       <button type="button" role="tab" id="tab-me" aria-selected="false">じぶん</button>
+    </div>
+    <div class="period-box" id="period-box" hidden>
+      <div class="tabs four" role="tablist" aria-label="ランキングの期間">
+        <button type="button" role="tab" data-period="day" aria-selected="true">日間</button>
+        <button type="button" role="tab" data-period="week" aria-selected="false">週間</button>
+        <button type="button" role="tab" data-period="month" aria-selected="false">月間</button>
+        <button type="button" role="tab" data-period="all" aria-selected="false">総合</button>
+      </div>
+      <div class="chips" id="back-chips" role="group" aria-label="いつのランキング">
+        <button type="button" data-back="0" aria-pressed="true"></button>
+        <button type="button" data-back="1" aria-pressed="false"></button>
+        <button type="button" data-back="2" aria-pressed="false"></button>
+      </div>
+      <p class="range" id="range"></p>
     </div>
     <div class="me-box" id="nick-row" hidden>
       <form class="nick">
@@ -1223,14 +1261,19 @@
       await storeReady;
       if (!db) return;
       try {
+        const now = Date.now();
         await withTimeout(fs.addDoc(fs.collection(db, 'scores'), {
           name: cleanNick(lsGet(LS_NICK, '')) || 'ななし',
           score: rec.score,
           pid: uid,
           at: rec.at,
+          day: dayStart(now),       // 日間・週間・月間ランキング用（日本時間で区切る）
+          week: weekStart(now),
+          month: monthKey(now),
           createdAt: fs.serverTimestamp(),
         }));
         sharedBlocked = false;
+        rankCache.clear();
       } catch (e) { console.error(e); sharedBlocked = true; }
     });
   }
@@ -1241,18 +1284,55 @@
     return Promise.resolve();
   }
 
-  async function loadShared() {
+  // ---------- 期間（日本時間で区切る。端末の時刻設定には左右されない） ----------
+  const JST = 9 * 3600000, DAY = 86400000, WEEK = 7 * DAY;
+  const WEEK_BASE = 313200000;   // 1970/1/5（月）0:00 日本時間
+  const dayStart = ms => ms - (((ms + JST) % DAY) + DAY) % DAY;
+  const weekStart = ms => ms - (((ms - WEEK_BASE) % WEEK) + WEEK) % WEEK;
+  const monthKey = ms => { const d = new Date(ms + JST); return d.getUTCFullYear() * 100 + d.getUTCMonth() + 1; };
+  const fmtDay = ms => { const d = new Date(ms + JST); return `${d.getUTCMonth() + 1}/${d.getUTCDate()}（${'日月火水木金土'[d.getUTCDay()]}）`; };
+  const BACK_LABELS = { day: ['今日', '昨日', 'おととい'], week: ['今週', '先週', '先々週'], month: ['今月', '先月', '先々月'] };
+
+  // period: day / week / month / all、back: 0=今の期間, 1=1つ前, 2=2つ前
+  function periodOf(period, back, now = Date.now()) {
+    if (period === 'day') {
+      const s = dayStart(now) - back * DAY;
+      return { field: 'day', key: s, past: back > 0, label: fmtDay(s) };
+    }
+    if (period === 'week') {
+      const s = weekStart(now) - back * WEEK;
+      return { field: 'week', key: s, past: back > 0, label: fmtDay(s) + ' 〜 ' + fmtDay(s + 6 * DAY) };
+    }
+    if (period === 'month') {
+      const d = new Date(now + JST);
+      let y = d.getUTCFullYear(), m = d.getUTCMonth() + 1 - back;
+      while (m < 1) { m += 12; y--; }
+      return { field: 'month', key: y * 100 + m, past: back > 0, label: `${y}年${m}月` };
+    }
+    return { field: '', key: 'all', past: false, label: 'これまでのすべての記録' };
+  }
+
+  // 読み取り回数を節約するため、終わった期間はずっと、今の期間は1分間、結果を使い回す
+  const rankCache = new Map();
+
+  async function loadShared(pk) {
     await storeReady;
     await queue;
     if (!db) return { unavailable: true, list: [] };
-    const q = fs.query(fs.collection(db, 'scores'), fs.orderBy('score', 'desc'), fs.limit(RANK_SIZE));
-    const snap = await withTimeout(fs.getDocs(q));
+    const ck = pk.field + ':' + pk.key;
+    const hit = rankCache.get(ck);
+    if (hit && (pk.past || Date.now() - hit.at < 60000)) return { list: hit.list };
+    const parts = [fs.collection(db, 'scores')];
+    if (pk.field) parts.push(fs.where(pk.field, '==', pk.key));
+    parts.push(fs.orderBy('score', 'desc'), fs.limit(RANK_SIZE));
+    const snap = await withTimeout(fs.getDocs(fs.query(...parts)));
     const list = snap.docs.map(d => {
       const x = d.data() || {};
       return { uid: String(x.pid || ''), name: cleanNick(x.name) || 'ななし', score: Number(x.score) || 0, at: Number(x.at) || 0 };
     });
     await loadIcons([...new Set(list.map(r => r.uid))]);
     for (const r of list) r.icon = iconCache.get(r.uid) || '';
+    rankCache.set(ck, { list, at: Date.now() });
     return { list };
   }
 
@@ -1264,7 +1344,33 @@
   const tabAll = $('tab-all'), tabMe = $('tab-me'), nickRow = $('nick-row'), nickInput = $('nick');
   let returnFocus = null;
   let tab = lsGet('zurashi-block-tab', 'all') === 'me' ? 'me' : 'all';
+  let period = ['day', 'week', 'month', 'all'].includes(lsGet('zurashi-block-period', '')) ? lsGet('zurashi-block-period', '') : 'day';
+  let back = 0;
   let loadSeq = 0;
+  const periodBox = $('period-box'), rangeEl = $('range'), backChips = $('back-chips');
+  const periodTabs = [...periodBox.querySelectorAll('[data-period]')];
+  const backBtns = [...backChips.querySelectorAll('[data-back]')];
+
+  function paintPeriod() {
+    for (const b of periodTabs) b.setAttribute('aria-selected', String(b.dataset.period === period));
+    backChips.hidden = period === 'all';
+    if (period !== 'all') backBtns.forEach((b, i) => {
+      b.textContent = BACK_LABELS[period][i];
+      b.setAttribute('aria-pressed', String(i === back));
+    });
+    rangeEl.textContent = periodOf(period, back).label;
+  }
+
+  for (const b of periodTabs) b.addEventListener('click', () => {
+    period = b.dataset.period;
+    back = 0;
+    lsSet('zurashi-block-period', period);
+    showTab('all');
+  });
+  for (const b of backBtns) b.addEventListener('click', () => {
+    back = Number(b.dataset.back);
+    showTab('all');
+  });
 
   const fmtWhen = at => {
     const d = new Date(at);
@@ -1319,16 +1425,20 @@
     const seq = ++loadSeq;
     rankList.replaceChildren();
     note('読み込み中…');
+    periodBox.hidden = tab !== 'all';
+    if (tab === 'all') paintPeriod();
     await storeReady;
+    if (seq !== loadSeq) return;
     nickRow.hidden = !(tab === 'all' && db);
     try {
       if (tab === 'all') {
-        const res = await loadShared();
+        const pk = periodOf(period, back);
+        const res = await loadShared(pk);
         if (seq !== loadSeq) return;
         if (res.unavailable) { note('みんなのランキングは準備中です（Firebase の設定がまだありません）'); return; }
         res.list.forEach((r, i) => rankList.appendChild(rowEl(i, r.name, fmtWhen(r.at), r.score,
           lastRecord && r.uid === uid && r.at === lastRecord.at, r.uid === uid, r.icon, r.uid)));
-        if (!res.list.length) note('まだ記録がありません。ゲームオーバーになるとスコアが記録されます');
+        if (!res.list.length) note(pk.past ? 'この期間の記録はありません' : 'まだ記録がありません。ゲームオーバーになるとスコアが記録されます');
         else note(sharedBlocked ? '直前の記録をみんなのランキングへ送れませんでした。「じぶん」には保存されています' : '');
       } else {
         const res = await loadMine();
@@ -1339,7 +1449,11 @@
         else note(res.where === 'browser' ? 'このブラウザに保存された記録です' : '');
       }
     } catch (e) {
-      if (seq === loadSeq) note('ランキングを読み込めませんでした。時間をおいてもう一度開いてください');
+      console.error(e);
+      if (seq !== loadSeq) return;
+      // 複合インデックスがまだ無い（または作成中）のとき
+      if (e && e.code === 'failed-precondition') note('このランキングは準備中です（Firebase で「インデックス」の作成が必要です）');
+      else note('ランキングを読み込めませんでした。時間をおいてもう一度開いてください');
     }
   }
 
@@ -1493,7 +1607,12 @@
     const el = e.currentTarget;
     el.setPointerCapture(e.pointerId);
     el.classList.add('dragging');
-    drag = { b, el, startX: e.clientX, minCol, maxCol, cell: field.clientWidth / COLS, dx: 0, pid: e.pointerId };
+    const ghost = document.createElement('div');
+    ghost.className = 'ghost';
+    for (let i = 0; i < b.w; i++) ghost.appendChild(document.createElement('i'));
+    place(ghost, b);
+    cellsEl.after(ghost);   // マス目の上・ブロックの下に置く
+    drag = { b, el, ghost, startX: e.clientX, minCol, maxCol, cell: field.clientWidth / COLS, dx: 0, pid: e.pointerId };
     el.addEventListener('pointermove', onMove);
     el.addEventListener('pointerup', onUp);
     el.addEventListener('pointercancel', onUp);
@@ -1508,7 +1627,8 @@
 
   function onUp(e) {
     if (!drag || e.pointerId !== drag.pid) return;
-    const { b, el, cell, dx } = drag;
+    const { b, el, cell, dx, ghost } = drag;
+    ghost.remove();
     el.removeEventListener('pointermove', onMove);
     el.removeEventListener('pointerup', onUp);
     el.removeEventListener('pointercancel', onUp);
