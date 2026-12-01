@@ -235,17 +235,20 @@
   }
   .rank-btn svg { width: 28px; height: 28px; }
 
+  /* 画面の中央に置き、はみ出すときはポップアップの中をスクロールさせる */
   .modal {
     position: fixed; inset: 0;
     z-index: 20;
     background: rgba(20, 43, 47, .55);
-    display: grid; place-items: center;
-    padding-left: max(16px, env(safe-area-inset-left, 0px));
-    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    display: flex; align-items: center; justify-content: center;
+    box-sizing: border-box;
+    padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px))
+             max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
   }
   .sheet {
     width: min(100%, 380px);
-    max-height: 80svh;
+    max-height: 100%;
+    overflow-y: auto;
     display: flex; flex-direction: column;
     background: var(--paper);
     border-radius: 18px;
@@ -341,6 +344,21 @@
   .tabs button:focus-visible { outline: 3px solid var(--c4); outline-offset: 2px; }
   .nick input:focus-visible { outline: 3px solid var(--c4); outline-offset: 2px; }
   .sheet .btn.go { align-self: stretch; padding: 12px 24px; font-size: 1.1rem; }
+  .choice { display: flex; flex-direction: column; gap: 8px; }
+  .center { text-align: center; }
+  #reward { z-index: 30; }
+  .sheet.wide { width: min(100%, 560px); }
+  .video-box { position: relative; border-radius: 12px; overflow: hidden; background: #000; }
+  .video-box video { display: block; width: 100%; max-height: 60svh; background: #000; }
+  .play-big {
+    position: absolute; inset: 0; margin: auto;
+    width: 84px; height: 84px; padding: 0 0 0 6px;
+    border: 0; border-radius: 50%;
+    background: var(--c2); color: var(--ink);
+    font-size: 2rem; cursor: pointer;
+    box-shadow: inset 0 -5px 0 var(--shade);
+  }
+  .play-big:focus-visible { outline: 3px solid var(--c4); outline-offset: 3px; }
 
   @media (prefers-reduced-motion: reduce) {
     .block { transition: none; }
@@ -408,8 +426,24 @@
       <button type="button" role="radio" id="snd-on" aria-checked="true">音あり</button>
       <button type="button" role="radio" id="snd-off" aria-checked="false">音なし</button>
     </div>
-    <button class="btn go" id="start-go" type="submit">はじめる</button>
+    <div class="choice">
+      <button class="btn go" id="start-go" type="submit">はじめる</button>
+      <button class="btn ghost go" id="start-new" type="button" hidden>はじめから（続きは消えます）</button>
+    </div>
   </form>
+</div>
+
+<div class="modal" id="reward" hidden>
+  <div class="sheet wide" role="dialog" aria-modal="true" aria-labelledby="reward-title">
+    <h2 id="reward-title">ごほうび動画</h2>
+    <p class="lead" id="reward-lead"></p>
+    <div class="video-box">
+      <video id="reward-video" playsinline controls preload="metadata"></video>
+      <button class="play-big" id="reward-play" type="button" aria-label="動画を再生する">▶</button>
+    </div>
+    <p class="icon-msg center" id="reward-msg" hidden></p>
+    <button class="btn ghost small" id="reward-skip" type="button">スキップしてつづける</button>
+  </div>
 </div>
 
 <div class="modal" id="modal" hidden>
@@ -451,6 +485,11 @@
   const CHAIN_SCORES = [100, 300, 500, 1000];
   const ALL_CLEAR_BONUS = 1000;     // 全消しボーナス
   const RANK_SIZE = 20;
+  // ごほうび動画：score に到達したとき、1ゲームにつき1回流れる
+  // src には index.html と同じ場所（GitHub のリポジトリ）に置いた動画ファイルの名前を書く
+  const REWARDS = [
+    { score: 100000, src: 'reward-100k.mp4', title: '10万点 達成！おめでとう！' },
+  ];
   const T_FALL = 210, T_CLEAR = 270, T_RISE = 220;
 
   const $ = id => document.getElementById(id);
@@ -463,7 +502,9 @@
   let busy = false;
   let over = false;
   let score = 0;
+  let seen = new Set();   // このゲームで再生済みのごほうび動画（到達スコア）
   const els = new Map();
+  const randColor = () => COLORS[Math.floor(Math.random() * COLORS.length)];
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const fmt = n => n.toLocaleString('ja-JP');
   const rand = (a, b) => a + Math.random() * (b - a);
@@ -671,7 +712,21 @@
       console.error(err);
       if (!blocks.length) { fillInitial(); render(); }
     } finally {
-      if (!over) busy = false;
+      if (!over) {
+        saveGame();             // 1手ごとに自動セーブ
+        await maybeReward();
+        busy = false;
+      }
+    }
+  }
+
+  async function maybeReward() {
+    for (const r of [...REWARDS].sort((a, b) => a.score - b.score)) {
+      if (score >= r.score && !seen.has(r.score)) {
+        seen.add(r.score);
+        saveGame();
+        await playReward(r);
+      }
     }
   }
 
@@ -781,6 +836,7 @@
     const record = { score, at: Date.now() };
     lastRecord = record;
     saveScore(record);
+    clearSave();
     sfx.crack();
     if (!reduceMotion) {
       boardEl.classList.remove('quake');
@@ -799,6 +855,7 @@
       for (const el of els.values()) el.style.visibility = 'hidden';
     }
     shardsEl.replaceChildren();
+    await maybeReward();   // 最後の1手で到達していた場合
     busy = false;
     showOver();
   }
@@ -815,9 +872,26 @@
     for (const el of els.values()) el.remove();
     els.clear();
     blocks = []; over = false; busy = false; score = 0;
+    seen = new Set();
+    clearSave();
     showScore(true);
     overEl.hidden = true;
     fillInitial();
+    render();
+  }
+
+  // セーブデータから盤面を戻す
+  function loadGame(st) {
+    shardsEl.replaceChildren();
+    boardEl.classList.remove('quake');
+    for (const el of els.values()) el.remove();
+    els.clear();
+    blocks = st.blocks.map(b => ({ id: nextId++, row: b.row, col: b.col, w: b.w, color: b.color || randColor() }));
+    score = st.score; over = false; busy = false;
+    seen = new Set(st.seen || []);
+    for (const r of REWARDS) if (r.score <= score) seen.add(r.score);   // 到達済みの動画はもう一度流さない
+    showScore(true);
+    overEl.hidden = true;
     render();
   }
 
@@ -957,6 +1031,88 @@
       tone(c, 990, t + 0.09, 0.18, 'triangle', 0.18);
     }),
   };
+
+  // ---------- セーブ（このブラウザに自動セーブ） ----------
+  const LS_SAVE = 'zurashi-block-save';
+
+  function saveGame() {
+    if (over || !blocks.length) return;
+    lsSet(LS_SAVE, JSON.stringify({
+      v: 1, rows: ROWS, score, seen: [...seen],
+      blocks: blocks.map(b => ({ row: b.row, col: b.col, w: b.w, color: b.color })),
+    }));
+  }
+  function clearSave() { try { localStorage.removeItem(LS_SAVE); } catch (e) { /* 保存できない環境 */ } }
+
+  function readSave() {
+    try {
+      const st = JSON.parse(lsGet(LS_SAVE, 'null'));
+      if (!st || st.rows !== ROWS || !Array.isArray(st.blocks)) return null;
+      const bs = st.blocks.map(b => ({ row: b.row | 0, col: b.col | 0, w: b.w | 0, color: COLORS.includes(b.color) ? b.color : randColor() }));
+      if (!validBoard(bs)) return null;
+      const sc = Math.floor(Number(st.score));
+      return { blocks: bs, score: sc >= 0 ? sc : 0, seen: Array.isArray(st.seen) ? st.seen.map(Number) : [] };
+    } catch (e) { return null; }
+  }
+
+  // 重なり・宙に浮いたブロック・そろった行がない、ちゃんとした盤面か
+  function validBoard(bs) {
+    if (!bs.length) return false;
+    const g = Array.from({ length: ROWS }, () => Array(COLS).fill(false));
+    for (const b of bs) {
+      if (!(b.w >= 1 && b.w <= 4 && b.col >= 0 && b.col + b.w <= COLS && b.row >= 0 && b.row < ROWS)) return false;
+      for (let i = 0; i < b.w; i++) {
+        if (g[b.row][b.col + i]) return false;
+        g[b.row][b.col + i] = true;
+      }
+    }
+    if (g.some(r => r.every(Boolean))) return false;
+    return bs.every(b => b.row === 0 || g[b.row - 1].slice(b.col, b.col + b.w).some(Boolean));
+  }
+
+  // ---------- ごほうび動画 ----------
+  const rewardEl = $('reward'), rewardVideo = $('reward-video'), rewardPlay = $('reward-play');
+  const rewardMsg = $('reward-msg'), rewardSkip = $('reward-skip');
+
+  function playReward(r) {
+    return new Promise(resolve => {
+      $('reward-lead').textContent = r.title || fmt(r.score) + '点 達成！';
+      rewardMsg.hidden = true;
+      rewardSkip.textContent = 'スキップしてつづける';
+      rewardPlay.hidden = false;
+      rewardVideo.muted = !soundOn;   // 「音なし」のときは消音で始める（動画の操作パネルで音を出せる）
+      rewardVideo.src = r.src;
+      rewardEl.hidden = false;
+      sfx.allClear();
+      rewardPlay.focus();
+      const onPlay = () => {
+        rewardPlay.hidden = true;
+        rewardVideo.play().catch(e => { console.error(e); rewardPlay.hidden = false; });
+      };
+      const onErr = () => {
+        rewardMsg.textContent = '動画を読み込めませんでした';
+        rewardMsg.hidden = false;
+        rewardPlay.hidden = true;
+        rewardSkip.textContent = 'つづける';
+        rewardSkip.focus();
+      };
+      const done = () => {
+        rewardVideo.removeEventListener('ended', done);
+        rewardVideo.removeEventListener('error', onErr);
+        rewardPlay.removeEventListener('click', onPlay);
+        rewardSkip.removeEventListener('click', done);
+        rewardVideo.pause();
+        rewardVideo.removeAttribute('src');
+        rewardVideo.load();
+        rewardEl.hidden = true;
+        resolve();
+      };
+      rewardVideo.addEventListener('ended', done);
+      rewardVideo.addEventListener('error', onErr);
+      rewardPlay.addEventListener('click', onPlay);
+      rewardSkip.addEventListener('click', done);
+    });
+  }
 
   // 書き込みは1つずつ順番に行う
   let queue = Promise.resolve();
@@ -1275,18 +1431,25 @@
 
   // ---------- はじめる前の設定（名前・アイコン・効果音） ----------
   function openStart() {
+    // 自動セーブがあれば、その盤面を後ろに出しておく
+    const sv = readSave();
+    if (sv) loadGame(sv); else newGame();
+    $('start-go').textContent = sv ? `つづきから（${fmt(sv.score)}点）` : 'はじめる';
+    $('start-new').hidden = !sv;
     startNick.value = lsGet(LS_NICK, '');
     paintMyIcon();
     startEl.hidden = false;
     $('start-go').focus();
   }
 
-  $('start-form').addEventListener('submit', e => {
-    e.preventDefault();
+  function closeStart() {
     saveNick(cleanNick(startNick.value));
     startEl.hidden = true;
     sfx.start();   // このクリックで音を出せるようになる（ブラウザの決まり）
-  });
+  }
+
+  $('start-form').addEventListener('submit', e => { e.preventDefault(); closeStart(); });
+  $('start-new').addEventListener('click', () => { newGame(); closeStart(); });
 
   function closeRanking() {
     modal.hidden = true;
@@ -1363,20 +1526,7 @@
 
   $('retry').addEventListener('click', newGame);
 
-  // ---------- 起動（更新時に盤面を保持） ----------
-  function start(data) {
-    const ok = data && data.rows === ROWS && Array.isArray(data.blocks) && data.blocks.length;
-    if (ok) {
-      blocks = data.blocks; nextId = data.nextId || 1000; score = data.score || 0;
-      over = !!data.over;
-      showScore(true);
-      render();
-      if (over) { for (const el of els.values()) el.style.visibility = 'hidden'; showOver(); }
-    } else {
-      newGame();
-    }
-  }
-  start({});
+  // ---------- 起動 ----------
   openStart();
 })();
 </script>
